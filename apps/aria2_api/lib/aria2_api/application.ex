@@ -10,6 +10,7 @@ defmodule Aria2Api.Application do
 
     children = [
       {Aria2Api.CredentialCache, []},
+      {Aria2Api.GrabbedIdsCache, []},
       {Aria2Api.GidRegistry, []},
       {Bandit, plug: Aria2Api.Router, port: port, ip: parse_host(host)}
     ]

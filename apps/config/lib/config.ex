@@ -226,6 +226,22 @@ defmodule Aria2Debrid.Config do
   end
 
   @doc """
+  TTL for the grabbed-IDs cache used by `filter_by_servarr/2` (milliseconds).
+
+  Controls how long the `MapSet` of grabbed infohashes fetched from Servarr's
+  `/api/v3/history/since` endpoint is reused before the next live HTTP call is made.
+
+  Lower values = fresher data, more HTTP calls.
+  Higher values = fewer HTTP calls, slightly stale filtering window.
+
+  Default: 30 seconds. Must be positive.
+  """
+  @spec grabbed_ids_cache_ttl() :: pos_integer()
+  def grabbed_ids_cache_ttl do
+    get_env(:aria2_api, :grabbed_ids_cache_ttl, :timer.seconds(30))
+  end
+
+  @doc """
   Whether to notify Servarr (Sonarr/Radarr) when validation fails.
   """
   @spec notify_servarr_on_failure?() :: boolean()
