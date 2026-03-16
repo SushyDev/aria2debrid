@@ -8,7 +8,7 @@ defmodule Aria2Api.Handlers.Downloads do
 
   require Logger
 
-  alias Aria2Api.GidRegistry
+  alias Aria2Api.{GidRegistry, GrabbedIdsCache}
   alias ProcessingQueue.Torrent
 
   # aria2 error codes
@@ -600,6 +600,10 @@ defmodule Aria2Api.Handlers.Downloads do
 
   @doc """
   Filters torrents by Servarr instance using grabbed history infohash matching.
+
+  Results are cached for `Aria2Debrid.Config.grabbed_ids_cache_ttl/0` milliseconds
+  (default 30 s) so that the three `tell*` calls in a single Sonarr poll cycle share
+  one HTTP round-trip instead of making three separate requests.
   """
   def filter_by_servarr(_torrents, nil) do
     Logger.error("No Servarr credentials provided - this is required for multi-tenant security")
@@ -607,9 +611,7 @@ defmodule Aria2Api.Handlers.Downloads do
   end
 
   def filter_by_servarr(torrents, {servarr_url, servarr_api_key}) do
-    client = ServarrClient.new(servarr_url, servarr_api_key)
-
-    case ServarrClient.get_grabbed_download_ids(client) do
+    case get_grabbed_ids_cached(servarr_url, servarr_api_key) do
       {:ok, grabbed_hashes} ->
         filtered =
           Enum.filter(torrents, fn torrent ->
@@ -628,6 +630,32 @@ defmodule Aria2Api.Handlers.Downloads do
         )
 
         []
+    end
+  end
+
+  # Fetches grabbed download IDs, using the cache when available.
+  #
+  # On a cache hit the ETS lookup is O(1) with no GenServer round-trip.
+  # On a cache miss (first call or TTL expired) makes one HTTP request to Servarr
+  # and writes the result into the cache for subsequent callers within the TTL window.
+  defp get_grabbed_ids_cached(servarr_url, servarr_api_key) do
+    case GrabbedIdsCache.get(servarr_url, servarr_api_key) do
+      {:ok, grabbed_hashes} ->
+        Logger.debug("GrabbedIdsCache hit for #{servarr_url}")
+        {:ok, grabbed_hashes}
+
+      {:miss, reason} ->
+        Logger.debug("GrabbedIdsCache #{reason} for #{servarr_url} - fetching from Servarr")
+        client = ServarrClient.new(servarr_url, servarr_api_key)
+
+        case ServarrClient.get_grabbed_download_ids(client) do
+          {:ok, grabbed_hashes} ->
+            GrabbedIdsCache.put(servarr_url, servarr_api_key, grabbed_hashes)
+            {:ok, grabbed_hashes}
+
+          {:error, reason} ->
+            {:error, reason}
+        end
     end
   end
 end
